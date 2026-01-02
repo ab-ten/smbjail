@@ -1,0 +1,57 @@
+# Makejail - Samba 4 on FreeBSD (AppJail)
+
+# 受け取る引数（必須）
+ARG username
+ARG uid
+ARG gid
+ARG share_src
+ARG password_file
+ARG pkgcache
+
+# --- appjail-quick options (via OPTION) ---
+OPTION overwrite=force
+OPTION boot
+OPTION start
+
+# legacy IP Address 指定の jail とする
+OPTION template=${APPJAIL_PWD}/.smb-template.conf
+
+# --- nullfs share (fstab option) ---
+ARG SHARE_DST=/srv/samba
+
+# fstab entry: device mountpoint type options dump pass
+OPTION fstab=${share_src} ${SHARE_DST} nullfs rw,noatime 0 0
+OPTION fstab=${pkgcache} /var/cache/pkg nullfs rw 0 0
+OPTION fstab=fdesc /var/run/samba4/fd fdescfs rw,nodup 0 0
+
+CMD service sendmail forcestop || true
+SYSRC sendmail_enable="NONE"
+
+# Ensure mountpoint exists before start
+CMD mkdir -p ${SHARE_DST}
+CMD mkdir -p /var/run/samba4/fd
+
+# setup user/group
+CMD pw groupadd -n "${username}" -g "${gid}" || true
+CMD pw useradd -n "${username}" -u "${uid}" -g "${gid}" -m -s /usr/sbin/nologin || true
+
+# --- packages ---
+PKG --update
+PKG samba420
+
+# --- config ---
+CMD mkdir -p /usr/local/etc
+COPY .smb4.conf /usr/local/etc/smb4.conf
+COPY ${password_file} /root/.smbpass
+CMD (cat /root/.smbpass; cat /root/.smbpass) | smbpasswd -s -a "${username}"
+CMD rm /root/.smbpass
+
+# Enable and start service
+SYSRC samba_server_enable=YES
+SYSRC smbd_enable=YES
+SYSRC nmbd_enable=NO
+SYSRC winbindd_enable=NO
+CMD service samba_server start || true
+
+STAGE start
+CMD service samba_server start || true
